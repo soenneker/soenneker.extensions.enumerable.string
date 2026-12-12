@@ -7,6 +7,22 @@ namespace Soenneker.Extensions.Enumerable.String.Tests;
 public class EnumerableStringExtensionTests : UnitTest
 {
     [Test]
+    public void DistinctIgnoreCase_FirstItemDoesNotReserveTheWholeSource()
+    {
+        var input = new string[100_000];
+        System.Array.Fill(input, "repeat");
+        using var iterator = input.DistinctIgnoreCase().GetEnumerator();
+        long before = System.GC.GetAllocatedBytesForCurrentThread();
+        bool found = iterator.MoveNext();
+        long allocated = System.GC.GetAllocatedBytesForCurrentThread() - before;
+
+        found.Should().BeTrue();
+        iterator.Current.Should().Be("repeat");
+        allocated.Should().BeLessThan(8192);
+        iterator.MoveNext().Should().BeFalse();
+    }
+
+    [Test]
     public void ToSplitIds_ShouldSplitIdsCorrectly()
     {
         var input = new List<string> { "PartitionKey:DocumentId", "Key:Id" };

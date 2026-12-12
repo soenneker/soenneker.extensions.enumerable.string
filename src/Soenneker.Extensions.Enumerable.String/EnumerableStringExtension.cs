@@ -389,9 +389,8 @@ public static class EnumerableStringExtension
     {
         ArgumentNullException.ThrowIfNull(source);
 
-        HashSet<string> seen = source.TryGetNonEnumeratedCount(out int count) && count > 0
-            ? new HashSet<string>(count, _ordinalIgnoreCase)
-            : new HashSet<string>(_ordinalIgnoreCase);
+        // The consumer may stop after one element and the source count includes duplicates.
+        var seen = new HashSet<string>(_ordinalIgnoreCase);
 
         if (source is string[] arr)
         {
