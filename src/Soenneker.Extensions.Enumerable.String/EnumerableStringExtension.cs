@@ -203,6 +203,32 @@ public static class EnumerableStringExtension
         if (enumerable is ICollection<T> { Count: 0 })
             return string.Empty;
 
+        // Closed value-type instantiations fold these tests and avoid per-element boxing.
+        if (typeof(T) == typeof(int))
+            return ToSeparatedStringFormattable((IEnumerable<int>)(object)enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(long))
+            return ToSeparatedStringFormattable((IEnumerable<long>)(object)enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(double))
+            return ToSeparatedStringFormattable((IEnumerable<double>)(object)enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(decimal))
+            return ToSeparatedStringFormattable((IEnumerable<decimal>)(object)enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(float))
+            return ToSeparatedStringFormattable((IEnumerable<float>)(object)enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(uint))
+            return ToSeparatedStringFormattable((IEnumerable<uint>)(object)enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(ulong))
+            return ToSeparatedStringFormattable((IEnumerable<ulong>)(object)enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(short))
+            return ToSeparatedStringFormattable((IEnumerable<short>)(object)enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(ushort))
+            return ToSeparatedStringFormattable((IEnumerable<ushort>)(object)enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(byte))
+            return ToSeparatedStringFormattable((IEnumerable<byte>)(object)enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(sbyte))
+            return ToSeparatedStringFormattable((IEnumerable<sbyte>)(object)enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(Guid))
+            return ToSeparatedStringFormattable((IEnumerable<Guid>)(object)enumerable, separator, includeSpace);
+
         // Tight string fast-paths
         if (typeof(T) == typeof(string))
         {

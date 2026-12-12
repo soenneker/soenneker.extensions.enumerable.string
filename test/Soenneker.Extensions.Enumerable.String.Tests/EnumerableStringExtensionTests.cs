@@ -7,6 +7,14 @@ namespace Soenneker.Extensions.Enumerable.String.Tests;
 public class EnumerableStringExtensionTests : UnitTest
 {
     [Test]
+    public void NumericJoinsPreserveSpacingAndNullableFields()
+    {
+        new[] { 1, -2, 30 }.ToCommaSeparatedString(true).Should().Be("1, -2, 30");
+        new List<long> { 42, 0 }.ToSeparatedString('|').Should().Be("42|0");
+        new int?[] { 1, null, 3 }.ToCommaSeparatedString().Should().Be("1,,3");
+    }
+
+    [Test]
     public void DistinctIgnoreCase_FirstItemDoesNotReserveTheWholeSource()
     {
         var input = new string[100_000];
