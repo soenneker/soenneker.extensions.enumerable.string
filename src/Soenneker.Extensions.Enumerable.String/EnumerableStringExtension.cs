@@ -232,7 +232,9 @@ public static class EnumerableStringExtension
         // Tight string fast-paths
         if (typeof(T) == typeof(string))
         {
-            // Only valid when no added-space; BCL join is extremely optimized.
+            if (includeSpace && separator == ',' && enumerable is IEnumerable<string?> strings)
+                return string.Join(", ", strings);
+
             if (!includeSpace && enumerable is IEnumerable<string?> s1)
                 return string.Join(separator, s1);
 
