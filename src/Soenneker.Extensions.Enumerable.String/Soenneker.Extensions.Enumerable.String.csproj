@@ -43,8 +43,8 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Soenneker.Extensions.Enumerable" Version="11.0.718" />
-        <PackageReference Include="Soenneker.Extensions.Spans.ReadOnly.Strings" Version="11.0.69" />
-        <PackageReference Include="Soenneker.Extensions.String" Version="11.0.848" />
+        <PackageReference Include="Soenneker.Extensions.Enumerable" Version="11.0.720" />
+        <PackageReference Include="Soenneker.Extensions.Spans.ReadOnly.Strings" Version="11.0.70" />
+        <PackageReference Include="Soenneker.Extensions.String" Version="11.0.849" />
     </ItemGroup>
 </Project>
