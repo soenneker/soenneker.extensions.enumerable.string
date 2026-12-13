@@ -7,6 +7,16 @@ namespace Soenneker.Extensions.Enumerable.String.Tests;
 public class EnumerableStringExtensionTests : UnitTest
 {
     [Test]
+    public void TemporalJoinsPreserveDefaultFormattingAndSpacing()
+    {
+        var dates = new[] { new System.DateTime(2025, 2, 1), new System.DateTime(2026, 3, 4) };
+        dates.ToSeparatedString('|', true).Should().Be(string.Join("| ", dates));
+        var times = new List<System.TimeSpan> { System.TimeSpan.Zero, System.TimeSpan.FromTicks(-1) };
+        times.ToCommaSeparatedString().Should().Be(string.Join(",", times));
+        new[] { 'a', 'b' }.ToSeparatedString(':').Should().Be("a:b");
+    }
+
+    [Test]
     public void NumericJoinsPreserveSpacingAndNullableFields()
     {
         new[] { 1, -2, 30 }.ToCommaSeparatedString(true).Should().Be("1, -2, 30");

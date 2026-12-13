@@ -171,7 +171,7 @@ public static class EnumerableStringExtension
         if (span.Length == 0)
             return string.Empty;
 
-        int initialCapacity = Math.Min(Math.Max(128, span.Length * 4), 4096);
+        int initialCapacity = GetJoinCapacity<T>(span.Length);
         using var psb = new PooledStringBuilder(initialCapacity);
 
         psb.Append(span[0]);
@@ -228,6 +228,18 @@ public static class EnumerableStringExtension
             return ToSeparatedStringFormattable((IEnumerable<sbyte>)(object)enumerable, separator, includeSpace);
         if (typeof(T) == typeof(Guid))
             return ToSeparatedStringFormattable((IEnumerable<Guid>)(object)enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(DateTime))
+            return ToSeparatedStringFormattable((IEnumerable<DateTime>)(object)enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(DateTimeOffset))
+            return ToSeparatedStringFormattable((IEnumerable<DateTimeOffset>)(object)enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(DateOnly))
+            return ToSeparatedStringFormattable((IEnumerable<DateOnly>)(object)enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(TimeOnly))
+            return ToSeparatedStringFormattable((IEnumerable<TimeOnly>)(object)enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(TimeSpan))
+            return ToSeparatedStringFormattable((IEnumerable<TimeSpan>)(object)enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(char))
+            return ToSeparatedStringFormattable((IEnumerable<char>)(object)enumerable, separator, includeSpace);
 
         // Tight string fast-paths
         if (typeof(T) == typeof(string))
@@ -597,10 +609,21 @@ public static class EnumerableStringExtension
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int GetJoinCapacity<T>(int count)
+    {
+        // Size common wide formats to avoid retrying TryFormat as the buffer grows.
+        int width = typeof(T) == typeof(Guid) ? 38 :
+                    typeof(T) == typeof(DateTimeOffset) ? 32 :
+                    typeof(T) == typeof(DateTime) ? 24 :
+                    typeof(T) == typeof(DateOnly) || typeof(T) == typeof(TimeOnly) || typeof(T) == typeof(TimeSpan) ? 12 : 4;
+        return Math.Clamp(Math.Min(count, 1024) * width, 128, 4096);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int GetInitialJoinCapacity<T>(IEnumerable<T> enumerable)
     {
         if (enumerable.TryGetNonEnumeratedCount(out int count) && count > 0)
-            return Math.Min(Math.Max(128, count * 4), 4096);
+            return GetJoinCapacity<T>(count);
 
         return 128;
     }
