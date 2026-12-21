@@ -7,6 +7,29 @@ namespace Soenneker.Extensions.Enumerable.String.Tests;
 public class EnumerableStringExtensionTests : UnitTest
 {
     [Test]
+    public void Distinct_handles_case_variants_before_the_third_unique_value()
+    {
+        string[] items = [null!, "a", "A", "B", "b", "a", "C", "c", "b"];
+        items.DistinctIgnoreCase().Should().Equal("a", "B", "C");
+    }
+
+    [Test]
+    public void Distinct_handles_duplicates_across_capacity_changes()
+    {
+        string[] items = ["a", "b", "c", "d", "e", "f", "g", "A", "h", "H", null!, "i"];
+        string[] expected = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+        items.DistinctIgnoreCase().Should().Equal(expected);
+        new List<string>(items).DistinctIgnoreCase().Should().Equal(expected);
+    }
+
+    [Test]
+    public void Distinct_on_a_matching_set_still_skips_null()
+    {
+        var source = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase) { "a", null!, "A", "b" };
+        source.DistinctIgnoreCase().Should().BeEquivalentTo(new[] { "a", "b" });
+    }
+
+    [Test]
     public void TemporalJoinsPreserveDefaultFormattingAndSpacing()
     {
         var dates = new[] { new System.DateTime(2025, 2, 1), new System.DateTime(2026, 3, 4) };

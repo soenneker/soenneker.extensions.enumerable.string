@@ -427,30 +427,82 @@ public static class EnumerableStringExtension
     [Pure]
     public static IEnumerable<string> DistinctIgnoreCase(this IEnumerable<string> source)
     {
+        return source is HashSet<string> unique && ReferenceEquals(unique.Comparer, _ordinalIgnoreCase)
+            ? NonNullValues(unique)
+            : DistinctCore(source);
+    }
+
+    private static IEnumerable<string> NonNullValues(HashSet<string> unique)
+    {
+        foreach (string? value in unique)
+        {
+            if (value is not null)
+                yield return value;
+        }
+    }
+
+    private static IEnumerable<string> DistinctCore(IEnumerable<string> source)
+    {
         ArgumentNullException.ThrowIfNull(source);
 
-        // The consumer may stop after one element and the source count includes duplicates.
-        var seen = new HashSet<string>(_ordinalIgnoreCase);
+        // Keep the first two distinct values inline for short and duplicate-heavy sequences.
+        string? first = null;
+        string? second = null;
+        HashSet<string>? seen = null;
 
+        bool IsNew(string value)
+        {
+            if (seen is not null)
+                return seen.Add(value);
+
+            if (first is null)
+            {
+                first = value;
+                return true;
+            }
+
+            if (_ordinalIgnoreCase.Equals(first, value))
+                return false;
+
+            if (second is null)
+            {
+                second = value;
+                return true;
+            }
+
+            if (_ordinalIgnoreCase.Equals(second, value))
+                return false;
+
+            seen = new HashSet<string>(_ordinalIgnoreCase) { first, second, value };
+            first = second = null;
+            return true;
+        }
+
+        // Grow once after seven unique values, without penalizing short or duplicate-heavy reads.
         if (source is string[] arr)
         {
             for (int i = 0; i < arr.Length; i++)
             {
                 string? str = arr[i];
-                if (str is not null && seen.Add(str))
+                if (i == 7 && seen is { Count: 7 })
+                    seen.EnsureCapacity(Math.Min(arr.Length, 128));
+
+                if (str is not null && IsNew(str))
                     yield return str;
             }
 
             yield break;
         }
 
-        // IMPORTANT: iterator method -> no Span<T> locals allowed here
         if (source is List<string> list)
         {
             for (int i = 0; i < list.Count; i++)
             {
                 string? str = list[i];
-                if (str is not null && seen.Add(str))
+                if (i == 7 && seen is { Count: 7 })
+                    seen.EnsureCapacity(Math.Min(list.Count, 128));
+
+                if (str is not null && IsNew(str))
                     yield return str;
             }
 
@@ -459,7 +511,7 @@ public static class EnumerableStringExtension
 
         foreach (string? str in source)
         {
-            if (str is not null && seen.Add(str))
+            if (str is not null && IsNew(str))
                 yield return str;
         }
     }
