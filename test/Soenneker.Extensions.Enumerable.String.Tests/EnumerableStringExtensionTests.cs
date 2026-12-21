@@ -40,6 +40,57 @@ public class EnumerableStringExtensionTests : UnitTest
     }
 
     [Test]
+    public void NullableJoinsPreserveAllSeparatorPositions()
+    {
+        new int?[] { null, null, 42, null }.ToSeparatedString('|', true).Should().Be("| | 42| ");
+        new List<bool?> { true, null, false }.ToCommaSeparatedString().Should().Be("True,,False");
+        new System.Guid?[] { null, System.Guid.Empty }.ToCommaSeparatedString().Should().Be("," + System.Guid.Empty);
+        new object?[] { null, "text", 42, null }.ToSeparatedString(';').Should().Be(";text;42;");
+    }
+
+    [Test]
+    public void NullableSequenceIsReadOnceAndUsesCurrentCulture()
+    {
+        int reads = 0;
+        IEnumerable<decimal?> Values()
+        {
+            reads++;
+            yield return -123.45m;
+            yield return null;
+            yield return 0.1m;
+        }
+
+        string expected = $"{-123.45m}| | {0.1m}";
+        Values().ToSeparatedString('|', true).Should().Be(expected);
+        reads.Should().Be(1);
+    }
+
+    [Test]
+    public void NullableJoinHandlesBufferGrowth()
+    {
+        var values = new List<long?>();
+        for (int i = 0; i < 513; i++)
+            values.Add(i % 3 == 0 ? null : long.MinValue + i);
+        values.ToCommaSeparatedString(true).Should().Be(string.Join(", ", values));
+    }
+
+    [Test]
+    public void CharacterSearchStopsAtFirstMatch()
+    {
+        static IEnumerable<string> Values()
+        {
+            yield return null!;
+            yield return "abc";
+            yield return "Δ";
+            throw new System.InvalidOperationException("Read past the match");
+        }
+
+        Values().ContainsAPart("B").Should().BeTrue();
+        Values().ContainsAPart("b", false).Should().BeTrue();
+        Values().ContainsAPart("δ").Should().BeTrue();
+    }
+
+    [Test]
     public void NumericJoinsPreserveSpacingAndNullableFields()
     {
         new[] { 1, -2, 30 }.ToCommaSeparatedString(true).Should().Be("1, -2, 30");

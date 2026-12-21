@@ -76,7 +76,6 @@ public static class EnumerableStringExtension
 
         StringComparison comparison = ignoreCase ? _ordIgnore : _ord;
 
-        // Collapse the branching: same perf characteristics, less duplication.
         if (enumerable is string[] arr)
             return ReadOnlySpanStringExtension.ContainsAPart(arr, part, comparison);
 
@@ -85,7 +84,11 @@ public static class EnumerableStringExtension
 
         foreach (string? current in enumerable)
         {
-            if (current is not null && current.IndexOf(part, comparison) >= 0)
+            if (current is null)
+                continue;
+
+            int index = part.Length == 1 ? current.IndexOf(part[0], comparison) : current.IndexOf(part, comparison);
+            if (index >= 0)
                 return true;
         }
 
@@ -123,46 +126,22 @@ public static class EnumerableStringExtension
         if (enumerable is List<T> list)
             return JoinFormattables(CollectionsMarshal.AsSpan(list), separator, includeSpace);
 
-        int initialCapacity = GetInitialJoinCapacity(enumerable);
-        var psb = new PooledStringBuilder(initialCapacity);
-        bool disposed = false;
-
-        try
+        int capacity = GetInitialJoinCapacity(enumerable);
+        using var psb = capacity <= 256 ? new PooledStringBuilder(stackalloc char[256]) : new PooledStringBuilder(capacity);
+        bool first = true;
+        foreach (T item in enumerable)
         {
-            bool wroteAny = false;
+            if (first)
+                first = false;
+            else if (includeSpace)
+                psb.Append(separator, ' ');
+            else
+                psb.Append(separator);
 
-            foreach (T item in enumerable)
-            {
-                if (wroteAny)
-                {
-                    if (includeSpace)
-                        psb.Append(separator, ' ');
-                    else
-                        psb.Append(separator);
-                }
-                else
-                {
-                    wroteAny = true;
-                }
-
-                psb.Append(item);
-            }
-
-            if (!wroteAny)
-            {
-                psb.Dispose();
-                disposed = true;
-                return string.Empty;
-            }
-
-            disposed = true;
-            return psb.ToStringAndDispose();
+            psb.Append(item);
         }
-        finally
-        {
-            if (!disposed)
-                psb.Dispose();
-        }
+
+        return psb.ToString();
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -172,7 +151,7 @@ public static class EnumerableStringExtension
             return string.Empty;
 
         int initialCapacity = GetJoinCapacity<T>(span.Length);
-        using var psb = new PooledStringBuilder(initialCapacity);
+        using var psb = initialCapacity <= 256 ? new PooledStringBuilder(stackalloc char[256]) : new PooledStringBuilder(initialCapacity);
 
         psb.Append(span[0]);
 
@@ -189,6 +168,54 @@ public static class EnumerableStringExtension
         return psb.ToString();
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static string JoinKnown<T, TValue>(IEnumerable<T> source, char separator, bool includeSpace) where TValue : struct, ISpanFormattable
+    {
+        return typeof(T) == typeof(TValue)
+            ? ToSeparatedStringFormattable((IEnumerable<TValue>)(object)source, separator, includeSpace)
+            : JoinNullable((IEnumerable<TValue?>)(object)source, separator, includeSpace);
+    }
+
+    private static string JoinNullable<T>(IEnumerable<T?> source, char separator, bool includeSpace) where T : struct, ISpanFormattable
+    {
+        int capacity = source.TryGetNonEnumeratedCount(out int count) ? GetJoinCapacity<T>(count) : 128;
+        var builder = capacity <= 256 ? new PooledStringBuilder(stackalloc char[256]) : new PooledStringBuilder(capacity);
+        try
+        {
+            bool first = true;
+            if (source is T?[] array)
+            {
+                foreach (T? item in array)
+                    AppendNullable(ref builder, item, ref first, separator, includeSpace);
+            }
+            else if (source.GetType() == typeof(List<T?>))
+            {
+                foreach (T? item in (List<T?>)source)
+                    AppendNullable(ref builder, item, ref first, separator, includeSpace);
+            }
+            else
+            {
+                foreach (T? item in source)
+                    AppendNullable(ref builder, item, ref first, separator, includeSpace);
+            }
+
+            return builder.ToString();
+        }
+        finally
+        {
+            builder.Dispose();
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void AppendNullable<T>(ref PooledStringBuilder builder, T? item, ref bool first, char separator, bool includeSpace)
+        where T : struct, ISpanFormattable
+    {
+        AppendSeparator(ref builder, ref first, separator, includeSpace);
+        if (item.HasValue)
+            builder.Append(item.GetValueOrDefault());
+    }
+
     /// <summary>
     /// Joins the elements into a single string using <paramref name="separator"/> (optionally followed by a space).
     /// Null items match <see cref="string.Join(string?, IEnumerable{string?})"/> semantics (treated as empty).
@@ -203,45 +230,6 @@ public static class EnumerableStringExtension
         if (enumerable is ICollection<T> { Count: 0 })
             return string.Empty;
 
-        // Closed value-type instantiations fold these tests and avoid per-element boxing.
-        if (typeof(T) == typeof(int))
-            return ToSeparatedStringFormattable((IEnumerable<int>)(object)enumerable, separator, includeSpace);
-        if (typeof(T) == typeof(long))
-            return ToSeparatedStringFormattable((IEnumerable<long>)(object)enumerable, separator, includeSpace);
-        if (typeof(T) == typeof(double))
-            return ToSeparatedStringFormattable((IEnumerable<double>)(object)enumerable, separator, includeSpace);
-        if (typeof(T) == typeof(decimal))
-            return ToSeparatedStringFormattable((IEnumerable<decimal>)(object)enumerable, separator, includeSpace);
-        if (typeof(T) == typeof(float))
-            return ToSeparatedStringFormattable((IEnumerable<float>)(object)enumerable, separator, includeSpace);
-        if (typeof(T) == typeof(uint))
-            return ToSeparatedStringFormattable((IEnumerable<uint>)(object)enumerable, separator, includeSpace);
-        if (typeof(T) == typeof(ulong))
-            return ToSeparatedStringFormattable((IEnumerable<ulong>)(object)enumerable, separator, includeSpace);
-        if (typeof(T) == typeof(short))
-            return ToSeparatedStringFormattable((IEnumerable<short>)(object)enumerable, separator, includeSpace);
-        if (typeof(T) == typeof(ushort))
-            return ToSeparatedStringFormattable((IEnumerable<ushort>)(object)enumerable, separator, includeSpace);
-        if (typeof(T) == typeof(byte))
-            return ToSeparatedStringFormattable((IEnumerable<byte>)(object)enumerable, separator, includeSpace);
-        if (typeof(T) == typeof(sbyte))
-            return ToSeparatedStringFormattable((IEnumerable<sbyte>)(object)enumerable, separator, includeSpace);
-        if (typeof(T) == typeof(Guid))
-            return ToSeparatedStringFormattable((IEnumerable<Guid>)(object)enumerable, separator, includeSpace);
-        if (typeof(T) == typeof(DateTime))
-            return ToSeparatedStringFormattable((IEnumerable<DateTime>)(object)enumerable, separator, includeSpace);
-        if (typeof(T) == typeof(DateTimeOffset))
-            return ToSeparatedStringFormattable((IEnumerable<DateTimeOffset>)(object)enumerable, separator, includeSpace);
-        if (typeof(T) == typeof(DateOnly))
-            return ToSeparatedStringFormattable((IEnumerable<DateOnly>)(object)enumerable, separator, includeSpace);
-        if (typeof(T) == typeof(TimeOnly))
-            return ToSeparatedStringFormattable((IEnumerable<TimeOnly>)(object)enumerable, separator, includeSpace);
-        if (typeof(T) == typeof(TimeSpan))
-            return ToSeparatedStringFormattable((IEnumerable<TimeSpan>)(object)enumerable, separator, includeSpace);
-        if (typeof(T) == typeof(char))
-            return ToSeparatedStringFormattable((IEnumerable<char>)(object)enumerable, separator, includeSpace);
-
-        // Tight string fast-paths
         if (typeof(T) == typeof(string))
         {
             if (includeSpace && separator == ',' && enumerable is IEnumerable<string?> strings)
@@ -257,62 +245,109 @@ public static class EnumerableStringExtension
                 return ReadOnlySpanStringExtension.JoinStrings(CollectionsMarshal.AsSpan(list), separator, includeSpace);
         }
 
-        int initialCapacity = GetInitialJoinCapacity(enumerable);
-        var psb = new PooledStringBuilder(initialCapacity);
-        bool disposed = false;
+        // Closed value-type instantiations fold these tests and avoid per-element boxing.
+        if (typeof(T) == typeof(int) || typeof(T) == typeof(int?))
+            return JoinKnown<T, int>(enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(long) || typeof(T) == typeof(long?))
+            return JoinKnown<T, long>(enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(double) || typeof(T) == typeof(double?))
+            return JoinKnown<T, double>(enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(decimal) || typeof(T) == typeof(decimal?))
+            return JoinKnown<T, decimal>(enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(float) || typeof(T) == typeof(float?))
+            return JoinKnown<T, float>(enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(uint) || typeof(T) == typeof(uint?))
+            return JoinKnown<T, uint>(enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(ulong) || typeof(T) == typeof(ulong?))
+            return JoinKnown<T, ulong>(enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(short) || typeof(T) == typeof(short?))
+            return JoinKnown<T, short>(enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(ushort) || typeof(T) == typeof(ushort?))
+            return JoinKnown<T, ushort>(enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(byte) || typeof(T) == typeof(byte?))
+            return JoinKnown<T, byte>(enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(sbyte) || typeof(T) == typeof(sbyte?))
+            return JoinKnown<T, sbyte>(enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(Guid) || typeof(T) == typeof(Guid?))
+            return JoinKnown<T, Guid>(enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(DateTime) || typeof(T) == typeof(DateTime?))
+            return JoinKnown<T, DateTime>(enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(DateTimeOffset) || typeof(T) == typeof(DateTimeOffset?))
+            return JoinKnown<T, DateTimeOffset>(enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(DateOnly) || typeof(T) == typeof(DateOnly?))
+            return JoinKnown<T, DateOnly>(enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(TimeOnly) || typeof(T) == typeof(TimeOnly?))
+            return JoinKnown<T, TimeOnly>(enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(TimeSpan) || typeof(T) == typeof(TimeSpan?))
+            return JoinKnown<T, TimeSpan>(enumerable, separator, includeSpace);
+        if (typeof(T) == typeof(char) || typeof(T) == typeof(char?))
+            return JoinKnown<T, char>(enumerable, separator, includeSpace);
 
+        return JoinOther(enumerable, separator, includeSpace);
+    }
+
+    private static string JoinOther<T>(IEnumerable<T> enumerable, char separator, bool includeSpace)
+    {
+        int capacity = GetInitialJoinCapacity(enumerable);
+        var builder = capacity <= 256 ? new PooledStringBuilder(stackalloc char[256]) : new PooledStringBuilder(capacity);
         try
         {
-            bool wroteAny = false;
-
-            foreach (T item in enumerable)
+            bool first = true;
+            if (enumerable is T[] array)
             {
-                if (wroteAny)
-                {
-                    if (includeSpace)
-                        psb.Append(separator, ' ');
-                    else
-                        psb.Append(separator);
-                }
-                else
-                {
-                    wroteAny = true;
-                }
-
-                if (item is null)
-                    continue;
-
-                if (item is string s)
-                {
-                    psb.Append(s);
-                    continue;
-                }
-
-                // Note: for value-types, "is ISpanFormattable" boxes.
-                if (item is ISpanFormattable sf)
-                {
-                    AppendFormattable(ref psb, sf);
-                    continue;
-                }
-
-                psb.Append(item.ToString());
+                foreach (T item in array)
+                    AppendItem(ref builder, item, ref first, separator, includeSpace);
+            }
+            else if (enumerable.GetType() == typeof(List<T>))
+            {
+                foreach (T item in (List<T>)enumerable)
+                    AppendItem(ref builder, item, ref first, separator, includeSpace);
+            }
+            else
+            {
+                foreach (T item in enumerable)
+                    AppendItem(ref builder, item, ref first, separator, includeSpace);
             }
 
-            if (!wroteAny)
-            {
-                psb.Dispose();
-                disposed = true;
-                return string.Empty;
-            }
-
-            disposed = true;
-            return psb.ToStringAndDispose();
+            return builder.ToString();
         }
         finally
         {
-            if (!disposed)
-                psb.Dispose();
+            builder.Dispose();
         }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void AppendSeparator(ref PooledStringBuilder builder, ref bool first, char separator, bool includeSpace)
+    {
+        if (first)
+            first = false;
+        else if (includeSpace)
+            builder.Append(separator, ' ');
+        else
+            builder.Append(separator);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void AppendItem<T>(ref PooledStringBuilder builder, T item, ref bool first, char separator, bool includeSpace)
+    {
+        AppendSeparator(ref builder, ref first, separator, includeSpace);
+        if (typeof(T) == typeof(bool?))
+        {
+            // Nullable<bool>.ToString returns an empty field when the value is absent.
+            builder.Append(item!.ToString());
+            return;
+        }
+
+        if (item is null)
+            return;
+
+        if (item is string text)
+            builder.Append(text);
+        else if (item is ISpanFormattable formattable)
+            AppendFormattable(ref builder, formattable);
+        else
+            builder.Append(item.ToString());
     }
 
     /// <summary>
